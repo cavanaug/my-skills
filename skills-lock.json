@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "skills": {
+    "skill-improver": {
+      "source": "trailofbits/skills",
+      "sourceType": "github",
+      "computedHash": "a93ea4fec1aef2840ce24cade089db48bbe8da22027171e2b4a5ef6fefa5f9e6"
+    }
+  }
+}
