@@ -1,6 +1,6 @@
 ---
 name: upstream
-description: Contribute fork changes back to an upstream open-source project. Use when the user says "contribute upstream", "submit a PR to upstream", "open a PR on the original repo", "file an issue upstream", "upstream my changes", or wants to submit work from a fork to the parent project.
+description: Contribute fork changes back to an upstream open-source project. Use when the user says "contribute upstream", "submit a PR to upstream", "open a PR on the original repo", "file an issue upstream", "upstream my changes", "upstream prep", "submit pr", or wants to submit work from a fork to the parent project. Use only when the target repo is different from origin (fork → upstream contribution). For same-repo PRs, use git-commit-push-pr instead.
 ---
 
 # Skill Specification: Upstream Contribution (Fork → Upstream)
@@ -20,183 +20,148 @@ description: Contribute fork changes back to an upstream open-source project. Us
 - No `gh` CLI available or no GitHub authentication configured
 
 ## Overview
-This skill helps a contributor take changes made in a fork and contribute them back to the upstream open-source project with a workflow that matches upstream expectations.
 
-The skill is designed as a **multi-step skill with subcommands** (portable across OpenCode, Pi, and Claude Code) and uses the **GitHub CLI (`gh`)** to submit issues and pull requests.
+Take changes from a fork and contribute them back to the upstream open-source project following upstream expectations:
 
-Core goals:
 - Follow upstream contribution norms (issue-first rules, templates, CLA/DCO hints).
 - Determine the correct **target/base branch** (e.g., `develop` vs `main`, release branches).
 - Produce **humanized**, casual PR/issue text with minimal markdown.
-- Fully automate submission via `gh` while **verifying** the final body stored on GitHub and automatically correcting garbling/escaping issues.
+- Fully automate submission via `gh` while **verifying** the final body stored on GitHub.
 
-## Skill Name
+## Agent Workflow
+
+### Step 1: Verify prerequisites
+Before calling `prep`, check:
+1. `git remote -v` — confirm there is a remote named `upstream` pointing to the original repo. If only `origin` exists and it looks like the fork, note it.
+2. `git status` — confirm the branch is committed and pushed to origin.
+3. If the branch hasn't been pushed yet, push it first: `git push origin <branch>`.
+
+**Branch naming:** If the work is on `main` or a branch that doesn't follow the upstream project's contribution conventions (e.g., upstream expects `fix/`, `feat/`, `username/` prefixes), create a properly named branch first. Use the **worktrunk** skill to create and manage the new branch, then cherry-pick or rebase the commits onto it before proceeding.
+
+### Step 2: Run `prep`
+
+**Before running `prep`, decide which flags to use:**
+
+| Scenario | Decision |
+|----------|----------|
+| Feature addition | Assume issue-first; omit `--no-issue` unless CONTRIBUTING.md says otherwise |
+| Small bug fix (<10 lines) | `--no-issue` usually safe |
+| CONTRIBUTING.md explicitly says "open issue first" | Never use `--no-issue` |
+| No CONTRIBUTING.md in upstream | Use `--no-issue`; mention it in the PR body |
+
+Use `--base` to skip interactive prompts when the target branch is known (e.g., from running `gh api repos/<upstream>/... --jq .default_branch`):
+
+```bash
+python3 <skill-dir>/scripts/upstream.py prep --base main --no-issue
+```
+
+> `<skill-dir>` is the directory containing this SKILL.md file. Resolve it at runtime as the absolute path to the skill directory (e.g., use `$SKILL_DIR` if set by the agent framework, or locate the directory containing `scripts/upstream.py`).
+
+- `--base <branch>` skips the interactive branch selection prompt.
+- `--no-issue` skips issue-first gating when you know a standalone PR is appropriate.
+
+### Step 3: Edit `draft-pr.md`
+After `prep` generates `draft-pr.md`, **you must edit it** before submitting. The template contains placeholder tokens (`<problem>`, `<what changed>`, etc.) that need real content. The file also contains a commented-out `git log` block to help you understand what the commits do. Replace the placeholder lines with a short, honest description of:
+- What problem the change addresses
+- What was changed at a high level
+
+Keep it brief and human. Don't add headings or bullets unless truly necessary.
+
+### Step 4: Run `submit pr`
+```bash
+python3 <skill-dir>/scripts/upstream.py submit pr --title "fix(scope): short description"
+```
+Always pass `--title` explicitly. The script will automatically:
+- Detect cross-fork scenarios (origin ≠ upstream remote) and add the `owner:branch` head prefix and `--repo` flag.
+- Verify the posted body and repair garbling if needed.
+
+### Step 5: Confirm
+Report the PR URL to the user.
+
+## NEVER Do
+
+- **NEVER open a PR without reading CONTRIBUTING.md** — many upstream repos require an issue first and will close PRs immediately without one
+- **NEVER use `gh pr create --body "..."` inline** — shell quoting corrupts markdown; always use `--body-file` (the script handles this automatically)
+- **NEVER target a release/hotfix branch as the PR base** without explicit maintainer instruction
+- **NEVER push commits directly to the `upstream` remote** — always PR from your fork's branch to upstream
+- **NEVER skip the `--title` flag on `submit pr`** — `gh` will prompt interactively and block agent execution
+
+## Disclosure Name Configuration
 - Default: `upstream-skill`
 - Configurable via `--skillname` or environment variable `SKILLNAME`.
 
 ## User-Facing Artifacts (Repo Root)
-The skill stores draft artifacts in the repository root:
-- `draft-issue.md` (generated when issue-first is required or when helpful)
-- `draft-pr.md` (generated during prepare)
+- `draft-pr.md` — generated by `prep`; **must be edited before submitting**
+- `draft-issue.md` — generated when issue-first is required
+- `.draft-pr.rendered.md`, `.draft-issue.rendered.md` — ephemeral; used for safe `gh --body-file` submission
+- `draft-pr.github.md`, `draft-issue.github.md` — written only on unrecoverable body garbling
 
-The skill may also temporarily generate ephemeral rendered bodies for safe `gh --body-file` submission:
-- `.draft-issue.rendered.md`
-- `.draft-pr.rendered.md`
+## Cross-Fork PR Handling
 
-If verification fails and cannot be repaired, the skill saves the canonical GitHub body for inspection:
-- `draft-issue.github.md`
-- `draft-pr.github.md`
+When the repo has both an `origin` remote (your fork) and an `upstream` remote (the original project), `submit pr` automatically:
+1. Resolves the upstream repo slug from the `upstream` remote.
+2. Prefixes the head branch with your fork owner: `fork-owner:branch-name`.
+3. Passes `--repo upstream-owner/upstream-repo` to `gh pr create`.
+
+This means **you do not need to manually run `gh pr create --repo ...`** — the script handles it.
 
 ## Disclosures (AI Drafting)
 Each issue/PR begins with a short disclosure:
-- Drafted by an AI agent using `{skillname}`.
-- Reviewed and validated by `{username}`.
-- Invite maintainers to flag objectionable content so the skill can be improved.
 
-Template (PR):
-> Note: I used an AI agent ({skillname}) to help draft this, but I ({username}) reviewed the write-up and the code. If the tone/format isn’t a good fit here, please let me know and I’ll adjust the skill.
+> Note: I used an AI agent ({skillname}) to help draft this, but I ({username}) reviewed the write-up and the code. If the tone/format isn't a good fit here, please let me know and I'll adjust the skill.
 
-Template (Issue):
-> Quick disclosure: this issue was drafted with an AI agent using {skillname}, but I ({username}) reviewed it before posting. If the format or wording isn’t a good fit for this repo, please tell me and I’ll update the skill so future reports match your preferences.
+## Subcommand Reference
 
-## Subcommands
+### `prep [--base <branch>] [--no-issue]`
+Discovers upstream process, resolves target branch, and generates `draft-pr.md` (and optionally `draft-issue.md`).
 
-### 1) `prep`
-**Purpose**: Read-only discovery + draft generation.
+- `--base <branch>` — override target branch; skips interactive selection entirely
+- `--no-issue` — suppress issue-first gating; don't generate `draft-issue.md`
 
-**Responsibilities**:
-- Discover upstream repo context:
-  - Preferred PR base/target branch
-  - Issue-first requirement
-  - PR template expectations (issue linkage)
-- Ask questions only when necessary, using the agent’s native **ask tool**:
-  - Prefer multiple-choice `ask.select` for simple decisions.
-  - Use `ask.text` when nuance or multiple inputs are required.
-- Generate/refresh `draft-pr.md` and, when appropriate, `draft-issue.md`.
-- Auto-simplify and humanize drafts to avoid markdown-heavy formatting.
+### `submit issue [--title <title>]`
+Creates or updates an issue from `draft-issue.md`.
 
-**Outputs**:
-- `draft-pr.md`
-- `draft-issue.md` (conditional)
+### `submit pr [--title <title>] [--head <branch>] [--draft]`
+Creates or updates a PR from `draft-pr.md`. Always pass `--title`.
 
-### 2) `submit issue`
-**Purpose**: Create or update an issue from `draft-issue.md`.
+### `status`
+Shows recorded URLs, branches, and draft file state.
 
-**Responsibilities**:
-- Submit using `gh issue create/edit --body-file`.
-- Read back the canonical issue body from GitHub.
-- Verify canonical body matches intended body.
-- If mismatch/garbling detected, attempt automated repair:
-  1. Re-apply body via `gh issue edit --body-file`.
-  2. If still broken, apply a “safe rewrite” (minimal markdown) and re-submit.
-- Update local draft metadata with `issue_number` and `issue_url`.
+### `fix (issue|pr)`
+Re-verifies and repairs a posted body without re-running `prep`.
 
-### 3) `submit pr`
-**Purpose**: Create or update a PR from `draft-pr.md`.
-
-**Responsibilities**:
-- Submit using `gh pr create/edit --body-file`.
-- Ensure PR targets the discovered preferred base branch; offer retarget via ask.confirm.
-- Read back canonical PR body.
-- Verify and repair (same loop as issues):
-  1. Re-apply
-  2. Safe rewrite
-- Update local draft metadata with `pr_number` and `pr_url`.
-
-### 4) `status`
-**Purpose**: Show current state from embedded draft metadata.
-
-**Responsibilities**:
-- Show repo slug, preferred base branch, issue-required gate.
-- Show recorded issue and PR URLs if present.
-- Confirm presence of draft files.
-
-### 5) `fix (issue|pr)`
-**Purpose**: Re-verify and repair posted content without re-running `prep`.
-
-**Responsibilities**:
-- Fetch canonical body from GitHub.
-- Compare against intended rendered body.
-- Re-apply and/or safe-rewrite if mismatch detected.
-
-### 6) `clean`
-**Purpose**: Remove local drafts and ephemeral rendered files.
+### `clean`
+Removes all draft and rendered files.
 
 ## Gating and Discovery
 
 ### Base Branch Discovery
-The skill determines the upstream contribution target branch using this signal order:
-1. CONTRIBUTING.md and related docs
-2. PR template text
-3. Recently merged PRs base branches (mode)
+Signal order (highest to lowest confidence):
+1. `--base` CLI flag (skips all discovery)
+2. CONTRIBUTING.md explicit branch reference
+3. Mode of recently merged PRs' base branches
 4. Default branch
 
-If ambiguous, the skill asks via `ask.select`:
-- default branch
-- develop
-- dev
-- release/*
-- other
-
 ### Issue-First Discovery
-The skill determines whether an issue is required using:
-- CONTRIBUTING.md language (“file an issue before PR”)
-- PR template expectations
+- Reads CONTRIBUTING.md for "file an issue before PR" language
+- Reads PR template for issue linkage mentions
+- If unclear, asks interactively (bypassed with `--no-issue`)
 
-If unclear but templates mention issues, the skill asks via `ask.select`.
-
-## Draft Style Contract (Humanized)
-The drafts are auto-simplified/humanized with heuristics:
-- Remove excessive headings.
-- Collapse long bullet lists into short paragraphs.
-- Avoid code fences unless the user intentionally includes them.
-- Keep the narrative casual and minimal.
+## Draft Style Contract
+- Remove excessive headings (plain prose preferred)
+- Collapse long bullet lists into short sentences
+- Avoid code fences unless the content requires it
+- Keep the narrative casual, first-person, and minimal
 
 ## Submission Safety and Verification
+- Always uses `--body-file` (never inline `--body`) to avoid shell quoting
+- Appends hidden integrity marker: `<!-- upstream-skill:sha256=<hash> -->`
+- After submission, fetches canonical body from GitHub and compares
+- Two-stage repair: re-apply → safe rewrite → fail with saved body
 
-### Submission
-- Always use `--body-file` (never inline `--body`) to avoid shell quoting problems.
-
-### Integrity Marker
-The skill appends a hidden integrity marker to the posted body:
-`<!-- upstream-skill:sha256=<hash> -->`
-
-### Verification Rules
-After submission:
-- Fetch canonical body from GitHub.
-- Compare with intended body (normalized).
-- If mismatch, detect garbling patterns:
-  - Literal `\n` sequences
-  - Excessive backslashes/escaping
-  - Truncation
-  - Unbalanced fences
-  - Unexpected markdown heaviness
-
-### Repair Loop
-- Repair attempt #1: re-apply the intended body using `gh ... edit --body-file`.
-- Repair attempt #2: apply a safe rewrite (less markdown) and re-submit.
-- If still failing: write canonical body to `draft-*.github.md` and stop with diagnostics.
-
-## Ask Tool Integration (Portable)
-
-### Ask Interface
-The skill uses an abstract Ask provider:
-- `ask.select(question, options, default)`
-- `ask.confirm(question, default)`
-- `ask.text(question, placeholder, default)`
-
-### Backends
-- `stdio` (default): interactive CLI prompts
-- `jsonrpc`: a thin protocol intended for host agents (OpenCode, Pi, Claude Code) to implement native question UX.
-
-Set via:
-- `ASK_BACKEND=stdio|jsonrpc`
-
-## Identity Resolution
-The skill uses `{username}` in disclosures, determined by:
-1. `gh api user --jq .login`
-2. `git config user.name`
-3. `ask.text` fallback
+## Ask Tool Integration
+- `ASK_BACKEND=stdio` (default): interactive CLI prompts
+- `ASK_BACKEND=jsonrpc`: host-native ask dialogs
 
 ## Dependencies
 - `python3`
@@ -207,23 +172,33 @@ The skill uses `{username}` in disclosures, determined by:
 
 Verify `scripts/upstream.py` exists in the skill directory. If it does not, inform the user that the implementation file is missing and halt.
 
-To run the skill, execute `python3 scripts/upstream.py <subcommand>` from the repo root. For initial setup, run:
-- `python3 scripts/upstream.py prep`
+Run from the repo root:
+```bash
+python3 <skill-dir>/scripts/upstream.py <subcommand>
+```
 
 ## Example Workflows
 
-### A) PR-first repos
-1. `prep`
-2. `submit pr`
+### A) Simple PR to upstream (known branch, no issue required)
+```bash
+python3 upstream.py prep --base main --no-issue
+# edit draft-pr.md — fill in the placeholder text
+python3 upstream.py submit pr --title "fix(scope): description"
+```
 
-### B) Issue-first repos
-1. `prep`
-2. `submit issue`
-3. `submit pr`
+### B) Issue-first repo
+```bash
+python3 upstream.py prep --base main
+python3 upstream.py submit issue --title "bug: short description"
+python3 upstream.py submit pr --title "fix: short description"
+```
 
-### C) Ambiguous target branch
-1. `prep` → answer `ask.select` branch question
-2. Continue as normal
+### C) Ambiguous branch (interactive)
+```bash
+python3 upstream.py prep   # will ask which branch to target
+# edit draft-pr.md
+python3 upstream.py submit pr --title "feat: ..."
+```
 
 ## Implementation
 The reference implementation is included as `scripts/upstream.py`.

@@ -45,10 +45,13 @@ SIGNATURE_TAG = "upstream-skill"
 # Ask providers (portable)
 # -----------------------------
 
+
 class AskProvider:
     """Host-implemented question tool adapter."""
 
-    def select(self, question: str, options: List[str], default: Optional[int] = None) -> str:
+    def select(
+        self, question: str, options: List[str], default: Optional[int] = None
+    ) -> str:
         raise NotImplementedError
 
     def confirm(self, question: str, default: bool = True) -> bool:
@@ -61,13 +64,15 @@ class AskProvider:
 class StdioAsk(AskProvider):
     """Fallback interactive mode via stdin (works anywhere)."""
 
-    def select(self, question: str, options: List[str], default: Optional[int] = None) -> str:
+    def select(
+        self, question: str, options: List[str], default: Optional[int] = None
+    ) -> str:
         print(question)
         for i, opt in enumerate(options, 1):
             print(f"  {i}) {opt}")
         prompt = f"Select [1-{len(options)}]"
         if default is not None:
-            prompt += f" (default {default+1})"
+            prompt += f" (default {default + 1})"
         prompt += ": "
         while True:
             raw = input(prompt).strip()
@@ -96,7 +101,9 @@ class StdioAsk(AskProvider):
             print(f"{question}\n({placeholder})")
         else:
             print(question)
-        raw = input(f"Enter text{f' (default: {default})' if default else ''}: ").strip()
+        raw = input(
+            f"Enter text{f' (default: {default})' if default else ''}: "
+        ).strip()
         return raw if raw else default
 
 
@@ -123,15 +130,35 @@ class JsonRpcAsk(AskProvider):
             raise RuntimeError(resp.get("error", "Ask tool reported failure"))
         return resp.get("value")
 
-    def select(self, question: str, options: List[str], default: Optional[int] = None) -> str:
-        return str(self._rpc({"type": "ask.select", "question": question, "options": options, "default": default}))
+    def select(
+        self, question: str, options: List[str], default: Optional[int] = None
+    ) -> str:
+        return str(
+            self._rpc(
+                {
+                    "type": "ask.select",
+                    "question": question,
+                    "options": options,
+                    "default": default,
+                }
+            )
+        )
 
     def confirm(self, question: str, default: bool = True) -> bool:
         v = self._rpc({"type": "ask.confirm", "question": question, "default": default})
         return bool(v)
 
     def text(self, question: str, placeholder: str = "", default: str = "") -> str:
-        return str(self._rpc({"type": "ask.text", "question": question, "placeholder": placeholder, "default": default}))
+        return str(
+            self._rpc(
+                {
+                    "type": "ask.text",
+                    "question": question,
+                    "placeholder": placeholder,
+                    "default": default,
+                }
+            )
+        )
 
 
 def get_ask_provider() -> AskProvider:
@@ -145,7 +172,10 @@ def get_ask_provider() -> AskProvider:
 # Utilities: shell / git / gh
 # -----------------------------
 
-def run(cmd: List[str], check: bool = True, capture: bool = True, textmode: bool = True) -> subprocess.CompletedProcess:
+
+def run(
+    cmd: List[str], check: bool = True, capture: bool = True, textmode: bool = True
+) -> subprocess.CompletedProcess:
     return subprocess.run(
         cmd,
         check=check,
@@ -189,7 +219,9 @@ def sha256_hex(s: str) -> str:
 
 
 def strip_local_metadata(body: str) -> str:
-    return re.sub(rf"<!--\s*{re.escape(LOCAL_META_TAG)}:.*?-->\s*", "", body, flags=re.DOTALL)
+    return re.sub(
+        rf"<!--\s*{re.escape(LOCAL_META_TAG)}:.*?-->\s*", "", body, flags=re.DOTALL
+    )
 
 
 def ensure_signature_marker(body: str, signature_hash: str) -> str:
@@ -202,7 +234,9 @@ def ensure_signature_marker(body: str, signature_hash: str) -> str:
 
 
 def extract_signature_hash(body: str) -> Optional[str]:
-    m = re.search(rf"<!--\s*{re.escape(SIGNATURE_TAG)}:sha256=([0-9a-f]{{64}})\s*-->", body)
+    m = re.search(
+        rf"<!--\s*{re.escape(SIGNATURE_TAG)}:sha256=([0-9a-f]{{64}})\s*-->", body
+    )
     return m.group(1) if m else None
 
 
@@ -210,14 +244,18 @@ def embed_local_metadata(draft: str, meta: Dict[str, Any]) -> str:
     blob = json.dumps(meta, sort_keys=True)
     tag = f"<!-- {LOCAL_META_TAG}:{blob} -->"
     if re.search(rf"<!--\s*{re.escape(LOCAL_META_TAG)}:.*?-->", draft, flags=re.DOTALL):
-        return re.sub(rf"<!--\s*{re.escape(LOCAL_META_TAG)}:.*?-->", tag, draft, flags=re.DOTALL)
+        return re.sub(
+            rf"<!--\s*{re.escape(LOCAL_META_TAG)}:.*?-->", tag, draft, flags=re.DOTALL
+        )
     if not draft.endswith("\n"):
         draft += "\n"
     return draft.rstrip("\n") + "\n\n" + tag + "\n"
 
 
 def read_local_metadata(draft: str) -> Dict[str, Any]:
-    m = re.search(rf"<!--\s*{re.escape(LOCAL_META_TAG)}:(.*?)-->", draft, flags=re.DOTALL)
+    m = re.search(
+        rf"<!--\s*{re.escape(LOCAL_META_TAG)}:(.*?)-->", draft, flags=re.DOTALL
+    )
     if not m:
         return {}
     try:
@@ -296,6 +334,7 @@ def humanize_simplify(body: str) -> str:
 # Discovery / gating
 # -----------------------------
 
+
 @dataclass
 class Discovery:
     upstream_owner_repo: str
@@ -306,18 +345,33 @@ class Discovery:
 
 
 def get_repo_slug() -> str:
-    # Prefer gh repo view
-    if run_ok(["gh", "repo", "view", "--json", "nameWithOwner"]):
-        cp = run(["gh", "repo", "view", "--json", "nameWithOwner"], check=True, capture=True)
-        data = json.loads(cp.stdout)
-        return data["nameWithOwner"]
+    # Prefer the remote named "upstream" (fork scenario) over "origin"
+    for remote in ("upstream", "origin"):
+        try:
+            url = git(["remote", "get-url", remote])
+            if not url:
+                continue
+            # Try gh first; it respects auth and handles SSH/HTTPS
+            cp = run(
+                ["gh", "repo", "view", "--json", "nameWithOwner", "-R", url],
+                check=False,
+                capture=True,
+            )
+            if cp.returncode == 0:
+                data = json.loads(cp.stdout)
+                slug = data.get("nameWithOwner")
+                if slug:
+                    return slug
+            # Fallback: parse URL directly
+            m = re.search(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?$", url)
+            if m:
+                return m.group(0).removesuffix(".git")
+        except Exception:
+            continue
 
-    # Fallback parse origin URL
-    url = git(["remote", "get-url", "origin"])
-    m = re.search(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?$", url)
-    if not m:
-        raise RuntimeError("Unable to determine repo slug. Ensure gh is installed and you're in a git repo.")
-    return m.group(0).removesuffix(".git")
+    raise RuntimeError(
+        "Unable to determine repo slug. Ensure gh is installed and you're in a git repo with a GitHub remote."
+    )
 
 
 def read_contributing_signals() -> Dict[str, Any]:
@@ -338,23 +392,39 @@ def read_contributing_signals() -> Dict[str, Any]:
 
     low = text.lower()
 
-    if re.search(r"\b(issue|issues)\b.*\b(before|prior)\b.*\b(pr|pull request)\b", low) or \
-       re.search(r"\bfile an issue\b.*\b(before|prior)\b", low) or \
-       re.search(r"\bissues? required\b.*\b(pr|pull request)\b", low):
+    if (
+        re.search(r"\b(issue|issues)\b.*\b(before|prior)\b.*\b(pr|pull request)\b", low)
+        or re.search(r"\bfile an issue\b.*\b(before|prior)\b", low)
+        or re.search(r"\bissues? required\b.*\b(pr|pull request)\b", low)
+    ):
         signals["issue_required"] = True
         signals["notes"].append("CONTRIBUTING suggests issue-first.")
-    elif re.search(r"\b(pr|pull request)s?\b.*\bwelcome\b", low) and not re.search(r"\bissue\b.*\brequired\b", low):
+    elif re.search(r"\b(pr|pull request)s?\b.*\bwelcome\b", low) and not re.search(
+        r"\bissue\b.*\brequired\b", low
+    ):
         signals["issue_required"] = False
-        signals["notes"].append("CONTRIBUTING suggests PRs are welcome without issue-first requirement (best-effort).")
+        signals["notes"].append(
+            "CONTRIBUTING suggests PRs are welcome without issue-first requirement (best-effort)."
+        )
 
-    m = re.search(r"(?:target|base)\s+(?:branch\s+)?(?:is|:)\s*`?([A-Za-z0-9._/-]+)`?", text, flags=re.IGNORECASE)
+    m = re.search(
+        r"(?:target|base)\s+(?:branch\s+)?(?:is|:)\s*`?([A-Za-z0-9._/-]+)`?",
+        text,
+        flags=re.IGNORECASE,
+    )
     if m:
         signals["preferred_branch"] = m.group(1).strip()
-        signals["notes"].append(f"CONTRIBUTING mentions base/target branch: {signals['preferred_branch']}")
+        signals["notes"].append(
+            f"CONTRIBUTING mentions base/target branch: {signals['preferred_branch']}"
+        )
 
-    if re.search(r"\bdevelop\b", low) and re.search(r"\b(pr|pull request)\b.*\b(develop|dev)\b", low):
+    if re.search(r"\bdevelop\b", low) and re.search(
+        r"\b(pr|pull request)\b.*\b(develop|dev)\b", low
+    ):
         signals["preferred_branch"] = signals["preferred_branch"] or "develop"
-        signals["notes"].append("CONTRIBUTING references PRs against develop/dev (heuristic).")
+        signals["notes"].append(
+            "CONTRIBUTING references PRs against develop/dev (heuristic)."
+        )
 
     return signals
 
@@ -380,7 +450,21 @@ def read_pr_template_signals() -> Dict[str, Any]:
 
 def merged_pr_base_branch_mode(limit: int = 20) -> Tuple[Optional[str], Dict[str, int]]:
     try:
-        cp = run(["gh", "pr", "list", "--state", "merged", "--limit", str(limit), "--json", "baseRefName"], check=True, capture=True)
+        cp = run(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--state",
+                "merged",
+                "--limit",
+                str(limit),
+                "--json",
+                "baseRefName",
+            ],
+            check=True,
+            capture=True,
+        )
         items = json.loads(cp.stdout)
         counts: Dict[str, int] = {}
         for it in items:
@@ -396,12 +480,45 @@ def merged_pr_base_branch_mode(limit: int = 20) -> Tuple[Optional[str], Dict[str
 
 
 def default_branch() -> str:
-    cp = run(["gh", "repo", "view", "--json", "defaultBranchRef"], check=True, capture=True)
+    cp = run(
+        ["gh", "repo", "view", "--json", "defaultBranchRef"], check=True, capture=True
+    )
     data = json.loads(cp.stdout)
     return data["defaultBranchRef"]["name"]
 
 
-def discover(ask: AskProvider) -> Discovery:
+def get_fork_head_prefix() -> Optional[str]:
+    """Return '<owner>:' prefix for cross-fork PRs, or None if origin == upstream."""
+    try:
+        origin_url = git(["remote", "get-url", "origin"])
+        upstream_url = git(["remote", "get-url", "upstream"])
+
+        # Extract owner from each URL
+        def owner_from_url(u: str) -> Optional[str]:
+            m = re.search(r"[:/]([A-Za-z0-9_.-]+)/[A-Za-z0-9_.-]+(?:\.git)?$", u)
+            return m.group(1).lower() if m else None
+
+        origin_owner = owner_from_url(origin_url)
+        upstream_owner = owner_from_url(upstream_url)
+        if origin_owner and upstream_owner and origin_owner != upstream_owner:
+            return f"{origin_owner}:"
+    except Exception:
+        pass
+    return None
+
+
+def git_log_summary(limit: int = 5) -> str:
+    """Return a brief summary of recent commits for draft seeding."""
+    try:
+        log = git(["log", f"-{limit}", "--oneline", "--no-decorate"])
+        return log
+    except Exception:
+        return ""
+
+
+def discover(
+    ask: AskProvider, base_override: Optional[str] = None, no_issue: bool = False
+) -> Discovery:
     slug = get_repo_slug()
     dflt = default_branch()
 
@@ -416,34 +533,53 @@ def discover(ask: AskProvider) -> Discovery:
         "merged_pr_base_counts": base_counts,
     }
 
-    preferred = contrib.get("preferred_branch") or merged_base or dflt
+    preferred = base_override or contrib.get("preferred_branch") or merged_base or dflt
 
-    confidence = 0
-    if contrib.get("preferred_branch"):
-        confidence += 2
-    if merged_base and merged_base != dflt:
-        confidence += 1
-    if base_counts.get(preferred, 0) >= 8:
-        confidence += 1
+    if not base_override:
+        confidence = 0
+        if contrib.get("preferred_branch"):
+            confidence += 2
+        if merged_base and merged_base != dflt:
+            confidence += 1
+        if base_counts.get(preferred, 0) >= 8:
+            confidence += 1
 
-    if confidence <= 1:
-        choice = ask.select(
-            "Which branch should this contribution target?",
-            options=[dflt, "develop", "dev", "release/* (I'll specify)", "Other (enter a branch name)"],
-            default=0,
-        )
-        if choice == "release/* (I'll specify)":
-            preferred = ask.text("Which release branch?", placeholder="e.g. release/1.x or v2", default=dflt)
-        elif choice == "Other (enter a branch name)":
-            preferred = ask.text("Enter branch name to target:", placeholder="e.g. develop", default=dflt)
-        else:
-            preferred = choice
+        if confidence <= 1:
+            choice = ask.select(
+                "Which branch should this contribution target?",
+                options=[
+                    dflt,
+                    "develop",
+                    "dev",
+                    "release/* (I'll specify)",
+                    "Other (enter a branch name)",
+                ],
+                default=0,
+            )
+            if choice == "release/* (I'll specify)":
+                preferred = ask.text(
+                    "Which release branch?",
+                    placeholder="e.g. release/1.x or v2",
+                    default=dflt,
+                )
+            elif choice == "Other (enter a branch name)":
+                preferred = ask.text(
+                    "Enter branch name to target:",
+                    placeholder="e.g. develop",
+                    default=dflt,
+                )
+            else:
+                preferred = choice
 
     issue_required = contrib.get("issue_required")
-    if issue_required is None and tmpl.get("mentions_issue"):
+    if not no_issue and issue_required is None and tmpl.get("mentions_issue"):
         choice = ask.select(
             "This repo's PR template mentions linking an issue. Do they require an issue before PRs?",
-            options=["Yes, create an issue first", "No, issue link is optional", "Not sure — open a draft PR and ask maintainers"],
+            options=[
+                "Yes, create an issue first",
+                "No, issue link is optional",
+                "Not sure — open a draft PR and ask maintainers",
+            ],
             default=2,
         )
         if choice.startswith("Yes"):
@@ -457,7 +593,7 @@ def discover(ask: AskProvider) -> Discovery:
         upstream_owner_repo=slug,
         default_branch=dflt,
         preferred_base=preferred,
-        issue_required=issue_required,
+        issue_required=issue_required if not no_issue else False,
         evidence=evidence,
     )
 
@@ -465,6 +601,7 @@ def discover(ask: AskProvider) -> Discovery:
 # -----------------------------
 # Draft generation
 # -----------------------------
+
 
 def get_username(ask: AskProvider) -> str:
     try:
@@ -504,10 +641,19 @@ def disclosure_text(kind: str, skillname: str, username: str) -> str:
     )
 
 
-def generate_pr_draft(skillname: str, username: str, issue_url: Optional[str]) -> str:
-    parts = [
-        disclosure_text("pr", skillname, username),
-        "",
+def generate_pr_draft(
+    skillname: str, username: str, issue_url: Optional[str], log_summary: str = ""
+) -> str:
+    parts = [disclosure_text("pr", skillname, username), ""]
+    if log_summary:
+        parts += [
+            "<!-- Agent: replace the lines below with a description of the problem and fix. The git log is provided as context. -->",
+            "<!-- git log (recent commits):",
+        ]
+        for line in log_summary.splitlines():
+            parts.append(f"  {line}")
+        parts += ["-->", ""]
+    parts += [
         "I ran into <problem> while <context>. This change tries to address it without touching anything unrelated.",
         "",
         "At a high level, I <what changed>. I kept it small and consistent with how this area already works.",
@@ -551,7 +697,14 @@ def write_drafts(discovery: Discovery, ask: AskProvider, skillname: str) -> None
 
     issue_url = pr_meta.get("issue_url") or issue_meta.get("issue_url")
 
-    pr_body = humanize_simplify(generate_pr_draft(skillname, username, issue_url if isinstance(issue_url, str) else None))
+    pr_body = humanize_simplify(
+        generate_pr_draft(
+            skillname,
+            username,
+            issue_url if isinstance(issue_url, str) else None,
+            log_summary=git_log_summary(),
+        )
+    )
     issue_body = humanize_simplify(generate_issue_draft(skillname, username))
 
     base_meta: Dict[str, Any] = {
@@ -578,7 +731,10 @@ def write_drafts(discovery: Discovery, ask: AskProvider, skillname: str) -> None
         if DRAFT_ISSUE.exists() or discovery.issue_required is None:
             create = True
             if discovery.issue_required is None:
-                create = ask.confirm("Issue requirement is unclear. Want me to generate draft-issue.md anyway?", default=True)
+                create = ask.confirm(
+                    "Issue requirement is unclear. Want me to generate draft-issue.md anyway?",
+                    default=True,
+                )
             if create:
                 file_write(DRAFT_ISSUE, embed_local_metadata(issue_body, base_meta))
 
@@ -592,12 +748,15 @@ def write_drafts(discovery: Discovery, ask: AskProvider, skillname: str) -> None
     elif discovery.issue_required is False:
         print("This repo likely allows PRs without filing an issue first.")
     else:
-        print("Issue requirement is unclear (draft PR is fine; consider asking maintainers).")
+        print(
+            "Issue requirement is unclear (draft PR is fine; consider asking maintainers)."
+        )
 
 
 # -----------------------------
 # Render for submission
 # -----------------------------
+
 
 def render_for_posting(draft_path: Path, rendered_path: Path) -> Tuple[str, str]:
     raw = normalize_text(file_read(draft_path))
@@ -615,11 +774,20 @@ def render_for_posting(draft_path: Path, rendered_path: Path) -> Tuple[str, str]
 # gh submission + verification
 # -----------------------------
 
+
 def gh_issue_create_from_file(title: str, body_file: Path) -> Dict[str, Any]:
-    cp = run(["gh", "issue", "create", "--title", title, "--body-file", str(body_file)], check=True, capture=True)
+    cp = run(
+        ["gh", "issue", "create", "--title", title, "--body-file", str(body_file)],
+        check=True,
+        capture=True,
+    )
     url = cp.stdout.strip()
 
-    cp2 = run(["gh", "issue", "list", "--limit", "10", "--json", "number,title,url"], check=True, capture=True)
+    cp2 = run(
+        ["gh", "issue", "list", "--limit", "10", "--json", "number,title,url"],
+        check=True,
+        capture=True,
+    )
     items = json.loads(cp2.stdout)
     for it in items:
         if it.get("url") == url:
@@ -628,22 +796,64 @@ def gh_issue_create_from_file(title: str, body_file: Path) -> Dict[str, Any]:
 
 
 def gh_issue_edit_from_file(number: int, body_file: Path) -> None:
-    run(["gh", "issue", "edit", str(number), "--body-file", str(body_file)], check=True, capture=True)
+    run(
+        ["gh", "issue", "edit", str(number), "--body-file", str(body_file)],
+        check=True,
+        capture=True,
+    )
 
 
 def gh_issue_view(number: int) -> Dict[str, Any]:
-    cp = run(["gh", "issue", "view", str(number), "--json", "body,number,url,title"], check=True, capture=True)
+    cp = run(
+        ["gh", "issue", "view", str(number), "--json", "body,number,url,title"],
+        check=True,
+        capture=True,
+    )
     return json.loads(cp.stdout)
 
 
-def gh_pr_create_from_file(title: str, base: str, head: str, body_file: Path, draft: bool = False) -> Dict[str, Any]:
-    cmd = ["gh", "pr", "create", "--title", title, "--base", base, "--head", head, "--body-file", str(body_file)]
+def gh_pr_create_from_file(
+    title: str,
+    base: str,
+    head: str,
+    body_file: Path,
+    draft: bool = False,
+    upstream_repo: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create a PR. For cross-fork PRs, pass upstream_repo='owner/repo' and head='fork-owner:branch'."""
+    cmd = [
+        "gh",
+        "pr",
+        "create",
+        "--title",
+        title,
+        "--base",
+        base,
+        "--head",
+        head,
+        "--body-file",
+        str(body_file),
+    ]
+    if upstream_repo:
+        cmd += ["--repo", upstream_repo]
     if draft:
         cmd.append("--draft")
     cp = run(cmd, check=True, capture=True)
     url = cp.stdout.strip()
 
-    cp2 = run(["gh", "pr", "list", "--limit", "10", "--json", "number,url,title,baseRefName,headRefName"], check=True, capture=True)
+    cp2 = run(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--limit",
+            "10",
+            "--json",
+            "number,url,title,baseRefName,headRefName",
+        ],
+        check=True,
+        capture=True,
+    )
     items = json.loads(cp2.stdout)
     for it in items:
         if it.get("url") == url:
@@ -658,11 +868,26 @@ def gh_pr_create_from_file(title: str, base: str, head: str, body_file: Path, dr
 
 
 def gh_pr_edit_from_file(number: int, body_file: Path) -> None:
-    run(["gh", "pr", "edit", str(number), "--body-file", str(body_file)], check=True, capture=True)
+    run(
+        ["gh", "pr", "edit", str(number), "--body-file", str(body_file)],
+        check=True,
+        capture=True,
+    )
 
 
 def gh_pr_view(number: int) -> Dict[str, Any]:
-    cp = run(["gh", "pr", "view", str(number), "--json", "body,number,url,title,baseRefName,headRefName"], check=True, capture=True)
+    cp = run(
+        [
+            "gh",
+            "pr",
+            "view",
+            str(number),
+            "--json",
+            "body,number,url,title,baseRefName,headRefName",
+        ],
+        check=True,
+        capture=True,
+    )
     return json.loads(cp.stdout)
 
 
@@ -682,16 +907,26 @@ def detect_garble(intended: str, actual: str) -> Dict[str, Any]:
     intended_sig = extract_signature_hash(intended_n)
     actual_sig = extract_signature_hash(actual_n)
     if intended_sig and actual_sig and intended_sig == actual_sig:
-        return {"ok": True, "issues": ["Signature matches; body differs only by normalization."]}
+        return {
+            "ok": True,
+            "issues": ["Signature matches; body differs only by normalization."],
+        }
 
     if len(actual_n) < 0.7 * len(intended_n):
         issues.append("Body appears truncated compared to intended draft.")
 
     if actual_n.count("\\n") > 5:
-        issues.append("Literal \\n sequences detected (possible escaping/quoting issue).")
+        issues.append(
+            "Literal \\n sequences detected (possible escaping/quoting issue)."
+        )
     if actual_n.count('\\"') > 5:
-        issues.append('Literal \\" sequences detected (possible escaping/quoting issue).')
-    if actual_n.count("\\\\") > 10 and actual_n.count("\\\\") > intended_n.count("\\\\") + 8:
+        issues.append(
+            'Literal \\" sequences detected (possible escaping/quoting issue).'
+        )
+    if (
+        actual_n.count("\\\\") > 10
+        and actual_n.count("\\\\") > intended_n.count("\\\\") + 8
+    ):
         issues.append("Unexpected backslash explosion detected.")
 
     if actual_n.count("```") % 2 == 1:
@@ -745,7 +980,9 @@ def safe_rewrite(intended: str) -> str:
     if sig:
         body = ensure_signature_marker(strip_local_metadata(body), sig)
     else:
-        body = ensure_signature_marker(strip_local_metadata(body), sha256_hex(strip_local_metadata(body)))
+        body = ensure_signature_marker(
+            strip_local_metadata(body), sha256_hex(strip_local_metadata(body))
+        )
 
     return normalize_text(body)
 
@@ -756,7 +993,9 @@ def update_draft_metadata(path: Path, updates: Dict[str, Any]) -> None:
     raw = file_read(path)
     meta = read_local_metadata(raw)
     meta.update(updates)
-    cleaned = re.sub(rf"<!--\s*{re.escape(LOCAL_META_TAG)}:.*?-->\s*", "", raw, flags=re.DOTALL)
+    cleaned = re.sub(
+        rf"<!--\s*{re.escape(LOCAL_META_TAG)}:.*?-->\s*", "", raw, flags=re.DOTALL
+    )
     cleaned = normalize_text(cleaned).rstrip("\n")
     file_write(path, embed_local_metadata(cleaned + "\n", meta))
 
@@ -765,10 +1004,11 @@ def update_draft_metadata(path: Path, updates: Dict[str, Any]) -> None:
 # Commands
 # -----------------------------
 
+
 def cmd_prep(args: argparse.Namespace) -> None:
     ask = get_ask_provider()
     skillname = args.skillname or os.getenv("SKILLNAME", SKILLNAME_DEFAULT)
-    disc = discover(ask)
+    disc = discover(ask, base_override=args.base, no_issue=args.no_issue)
     write_drafts(disc, ask, skillname)
 
 
@@ -813,7 +1053,9 @@ def cmd_clean(_: argparse.Namespace) -> None:
 def cmd_submit_issue(args: argparse.Namespace) -> None:
     ask = get_ask_provider()
     if not DRAFT_ISSUE.exists():
-        raise RuntimeError("draft-issue.md not found. Run `prep` first or create the draft.")
+        raise RuntimeError(
+            "draft-issue.md not found. Run `prep` first or create the draft."
+        )
 
     intended, sig = render_for_posting(DRAFT_ISSUE, RENDERED_ISSUE)
     title = args.title or "Issue: <short summary>"
@@ -834,7 +1076,9 @@ def cmd_submit_issue(args: argparse.Namespace) -> None:
         print(f"Created issue: {issue_url} (#{issue_number})")
 
     if issue_number is None:
-        raise RuntimeError("Unable to resolve created issue number for verification. Please open the URL and confirm.")
+        raise RuntimeError(
+            "Unable to resolve created issue number for verification. Please open the URL and confirm."
+        )
 
     actual = gh_issue_view(int(issue_number))["body"]
     verdict = detect_garble(intended, actual)
@@ -862,9 +1106,14 @@ def cmd_submit_issue(args: argparse.Namespace) -> None:
                     "Saved GitHub body to draft-issue.github.md for inspection."
                 )
 
-    update_draft_metadata(DRAFT_ISSUE, {"issue_url": issue_url, "issue_number": issue_number, "issue_signature": sig})
+    update_draft_metadata(
+        DRAFT_ISSUE,
+        {"issue_url": issue_url, "issue_number": issue_number, "issue_signature": sig},
+    )
     if DRAFT_PR.exists():
-        update_draft_metadata(DRAFT_PR, {"issue_url": issue_url, "issue_number": issue_number})
+        update_draft_metadata(
+            DRAFT_PR, {"issue_url": issue_url, "issue_number": issue_number}
+        )
 
     print("Issue body verified ✅")
 
@@ -872,24 +1121,37 @@ def cmd_submit_issue(args: argparse.Namespace) -> None:
 def cmd_submit_pr(args: argparse.Namespace) -> None:
     ask = get_ask_provider()
     if not DRAFT_PR.exists():
-        raise RuntimeError("draft-pr.md not found. Run `prep` first or create the draft.")
+        raise RuntimeError(
+            "draft-pr.md not found. Run `prep` first or create the draft."
+        )
 
     meta = read_local_metadata(file_read(DRAFT_PR))
     preferred_base = meta.get("preferred_base")
+    upstream_repo = meta.get("repo")  # e.g. "EveryInc/compound-engineering-plugin"
     if not preferred_base:
         disc = discover(ask)
         preferred_base = disc.preferred_base
+        upstream_repo = upstream_repo or disc.upstream_owner_repo
 
     intended, sig = render_for_posting(DRAFT_PR, RENDERED_PR)
     title = args.title or "PR: <short summary>"
     head = args.head or current_branch()
+
+    # For cross-fork PRs, head must be "fork-owner:branch-name"
+    fork_prefix = get_fork_head_prefix()
+    if fork_prefix and not head.startswith(fork_prefix):
+        head = fork_prefix + head
 
     issue_required = meta.get("issue_required")
     issue_url = meta.get("issue_url")
     if issue_required is True and not issue_url:
         choice = ask.select(
             "This repo likely requires an issue before PRs, but no issue URL is recorded. How do you want to proceed?",
-            options=["Stop — I'll submit the issue first", "Create draft PR anyway and ask maintainers", "Proceed (I know what I'm doing)"],
+            options=[
+                "Stop — I'll submit the issue first",
+                "Create draft PR anyway and ask maintainers",
+                "Proceed (I know what I'm doing)",
+            ],
             default=0,
         )
         if choice.startswith("Stop"):
@@ -905,19 +1167,35 @@ def cmd_submit_pr(args: argparse.Namespace) -> None:
             pr_url = None
 
     if not pr_number:
-        created = gh_pr_create_from_file(title, base=str(preferred_base), head=str(head), body_file=RENDERED_PR, draft=args.draft)
+        created = gh_pr_create_from_file(
+            title,
+            base=str(preferred_base),
+            head=str(head),
+            body_file=RENDERED_PR,
+            draft=args.draft,
+            upstream_repo=upstream_repo or None,
+        )
         pr_url = created["url"]
         pr_number = created["number"]
         print(f"Created PR: {pr_url} (#{pr_number})")
 
     if pr_number is None:
-        raise RuntimeError("Unable to resolve created PR number for verification. Please open the URL and confirm.")
+        raise RuntimeError(
+            "Unable to resolve created PR number for verification. Please open the URL and confirm."
+        )
 
     pr_view = gh_pr_view(int(pr_number))
     actual_base = pr_view.get("baseRefName")
     if actual_base and str(actual_base) != str(preferred_base):
-        if ask.confirm(f"PR is targeting '{actual_base}', but preferred is '{preferred_base}'. Retarget now?", default=False):
-            run(["gh", "pr", "edit", str(pr_number), "--base", str(preferred_base)], check=True, capture=True)
+        if ask.confirm(
+            f"PR is targeting '{actual_base}', but preferred is '{preferred_base}'. Retarget now?",
+            default=False,
+        ):
+            run(
+                ["gh", "pr", "edit", str(pr_number), "--base", str(preferred_base)],
+                check=True,
+                capture=True,
+            )
             print(f"Retargeted PR base to {preferred_base}.")
         else:
             print("Leaving base branch as-is (not retargeted).")
@@ -948,7 +1226,15 @@ def cmd_submit_pr(args: argparse.Namespace) -> None:
                     "Saved GitHub body to draft-pr.github.md for inspection."
                 )
 
-    update_draft_metadata(DRAFT_PR, {"pr_url": pr_url, "pr_number": pr_number, "pr_signature": sig, "preferred_base": preferred_base})
+    update_draft_metadata(
+        DRAFT_PR,
+        {
+            "pr_url": pr_url,
+            "pr_number": pr_number,
+            "pr_signature": sig,
+            "preferred_base": preferred_base,
+        },
+    )
     print("PR body verified ✅")
     if pr_url:
         print(f"PR: {pr_url}")
@@ -963,7 +1249,9 @@ def cmd_fix(args: argparse.Namespace) -> None:
         meta = read_local_metadata(file_read(DRAFT_PR))
         pr_number = meta.get("pr_number")
         if not pr_number:
-            raise RuntimeError("No pr_number in draft metadata. Submit PR first or add pr_number to metadata.")
+            raise RuntimeError(
+                "No pr_number in draft metadata. Submit PR first or add pr_number to metadata."
+            )
         intended, _ = render_for_posting(DRAFT_PR, RENDERED_PR)
         actual = gh_pr_view(int(pr_number))["body"]
         verdict = detect_garble(intended, actual)
@@ -987,7 +1275,9 @@ def cmd_fix(args: argparse.Namespace) -> None:
         meta = read_local_metadata(file_read(DRAFT_ISSUE))
         issue_number = meta.get("issue_number")
         if not issue_number:
-            raise RuntimeError("No issue_number in draft metadata. Submit issue first or add issue_number to metadata.")
+            raise RuntimeError(
+                "No issue_number in draft metadata. Submit issue first or add issue_number to metadata."
+            )
         intended, _ = render_for_posting(DRAFT_ISSUE, RENDERED_ISSUE)
         actual = gh_issue_view(int(issue_number))["body"]
         verdict = detect_garble(intended, actual)
@@ -1010,15 +1300,34 @@ def cmd_fix(args: argparse.Namespace) -> None:
 # CLI
 # -----------------------------
 
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="upstream", description="Upstream contribution skill (prep/submit/verify).")
-    p.add_argument("--skillname", default=None, help="Skill name to use in disclosure (default: env SKILLNAME or upstream-skill).")
+    p = argparse.ArgumentParser(
+        prog="upstream", description="Upstream contribution skill (prep/submit/verify)."
+    )
+    p.add_argument(
+        "--skillname",
+        default=None,
+        help="Skill name to use in disclosure (default: env SKILLNAME or upstream-skill).",
+    )
     sp = p.add_subparsers(dest="cmd", required=True)
 
     sp_prep = sp.add_parser("prep", help="Discover upstream process + generate drafts.")
+    sp_prep.add_argument(
+        "--base",
+        default=None,
+        help="Override target base branch (skips interactive branch selection).",
+    )
+    sp_prep.add_argument(
+        "--no-issue",
+        action="store_true",
+        help="Skip issue-first gating and don't generate draft-issue.md.",
+    )
     sp_prep.set_defaults(func=cmd_prep)
 
-    sp_status = sp.add_parser("status", help="Show recorded URLs/branches and whether drafts exist.")
+    sp_status = sp.add_parser(
+        "status", help="Show recorded URLs/branches and whether drafts exist."
+    )
     sp_status.set_defaults(func=cmd_status)
 
     sp_clean = sp.add_parser("clean", help="Delete drafts and rendered files.")
@@ -1027,13 +1336,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp_submit = sp.add_parser("submit", help="Submit issue or PR via gh and verify.")
     sp_submit_sub = sp_submit.add_subparsers(dest="what", required=True)
 
-    sp_issue = sp_submit_sub.add_parser("issue", help="Create/update issue from draft-issue.md and verify.")
-    sp_issue.add_argument("--title", default=None, help="Issue title (default placeholder).")
+    sp_issue = sp_submit_sub.add_parser(
+        "issue", help="Create/update issue from draft-issue.md and verify."
+    )
+    sp_issue.add_argument(
+        "--title", default=None, help="Issue title (default placeholder)."
+    )
     sp_issue.set_defaults(func=cmd_submit_issue)
 
-    sp_pr = sp_submit_sub.add_parser("pr", help="Create/update PR from draft-pr.md and verify.")
+    sp_pr = sp_submit_sub.add_parser(
+        "pr", help="Create/update PR from draft-pr.md and verify."
+    )
     sp_pr.add_argument("--title", default=None, help="PR title (default placeholder).")
-    sp_pr.add_argument("--head", default=None, help="Head branch name (default current branch).")
+    sp_pr.add_argument(
+        "--head", default=None, help="Head branch name (default current branch)."
+    )
     sp_pr.add_argument("--draft", action="store_true", help="Create PR as draft.")
     sp_pr.set_defaults(func=cmd_submit_pr)
 
@@ -1046,7 +1363,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     if not run_ok(["gh", "--version"]):
-        raise RuntimeError("gh CLI not found. Install GitHub CLI and run `gh auth login`.")
+        raise RuntimeError(
+            "gh CLI not found. Install GitHub CLI and run `gh auth login`."
+        )
     if not run_ok(["git", "rev-parse", "--is-inside-work-tree"]):
         raise RuntimeError("Not inside a git repository.")
 
